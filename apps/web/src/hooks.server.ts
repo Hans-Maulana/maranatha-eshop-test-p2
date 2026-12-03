@@ -1,5 +1,5 @@
-import type { Handle } from '@sveltejs/kit';
-
+// apps/web/src/hooks.server.ts
+import type { Handle } from '@sveltejs/kit/hooks';
 // Reverse proxy /api/* ke API internal (dev: vite proxy; prod: di sini).
 // Cookie diteruskan utuh, termasuk httpOnly (admin/member session).
 const API_INTERNAL_URL = process.env.API_INTERNAL_URL ?? 'http://localhost:8787';

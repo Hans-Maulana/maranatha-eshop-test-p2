@@ -124,6 +124,143 @@ describe("POST /api/orders", () => {
     expect(rows[0]!.member_id).toBe(demoId);
   });
 
+  test("guest order stores a null member id", async () => {
+    await resetToSeed();
+    const app = buildApp({ pool, env });
+    const products = await getProducts();
+
+    const res = await app.request("/api/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ...validCustomer,
+        items: [{ productId: products[0]!.id, qty: 1 }],
+      }),
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { code: string };
+
+    const [rows] = await pool.query<{ member_id: number | null }[]>(
+      "SELECT member_id FROM orders WHERE code = ?",
+      [body.code]
+    );
+    expect(rows[0]!.member_id).toBeNull();
+  });
+
+  test("retries when the generated order code collides", async () => {
+    await resetToSeed();
+    const collisionCode = "ORD-DUPLICATE";
+    const retryCode = "ORD-RETRY123";
+    await pool.query(
+      "INSERT INTO orders (code, customer_name, customer_email, customer_phone, shipping_address, subtotal, shipping_fee, total, status) VALUES (?, 'Existing', 'existing@example.com', '08123456789', 'Jl. Existing No. 1', 1000, 0, 1000, 'pending')",
+      [collisionCode]
+    );
+
+    const products = await getProducts();
+    const generatedCodes = [collisionCode, retryCode];
+    const app = buildApp({
+      pool,
+      env,
+      generateOrderCode: () => generatedCodes.shift() ?? "ORD-EXHAUSTED",
+    });
+
+    const res = await app.request("/api/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ...validCustomer,
+        items: [{ productId: products[0]!.id, qty: 1 }],
+      }),
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { code: string };
+    expect(body.code).toBe(retryCode);
+
+    const [rows] = await pool.query<{ code: string }[]>(
+      "SELECT code FROM orders WHERE code IN (?, ?) ORDER BY code",
+      [collisionCode, retryCode]
+    );
+    expect(rows.map((row) => row.code)).toEqual([collisionCode, retryCode]);
+  });
+
+  test("accepts qty 99 when stock is sufficient", async () => {
+    await resetToSeed();
+    const app = buildApp({ pool, env });
+    const products = await getProducts();
+    const product = products[0]!;
+    await pool.query("UPDATE products SET stock = 99 WHERE id = ?", [product.id]);
+
+    const res = await app.request("/api/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ...validCustomer,
+        items: [{ productId: product.id, qty: 99 }],
+      }),
+    });
+
+    expect(res.status).toBe(201);
+  });
+
+  test("rejects qty 100 with VALIDATION", async () => {
+    const app = buildApp({ pool, env });
+    const products = await getProducts();
+
+    const res = await app.request("/api/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ...validCustomer,
+        items: [{ productId: products[0]!.id, qty: 100 }],
+      }),
+    });
+
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("VALIDATION");
+  });
+
+  test("rejects zero and negative product ids with VALIDATION", async () => {
+    const app = buildApp({ pool, env });
+
+    for (const productId of [0, -1]) {
+      const res = await app.request("/api/orders", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ...validCustomer,
+          items: [{ productId, qty: 1 }],
+        }),
+      });
+
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe("VALIDATION");
+    }
+  });
+
+  test("returns ISO date strings in the public order response", async () => {
+    await resetToSeed();
+    const app = buildApp({ pool, env });
+    const products = await getProducts();
+
+    const createRes = await app.request("/api/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ...validCustomer,
+        items: [{ productId: products[0]!.id, qty: 1 }],
+      }),
+    });
+    const created = (await createRes.json()) as { code: string };
+
+    const orderRes = await app.request(`/api/orders/${created.code}`);
+    const order = (await orderRes.json()) as {
+      createdAt: string;
+      paidAt: string | null;
+    };
+    expect(order.createdAt).toBe(new Date(order.createdAt).toISOString());
+    expect(order.paidAt).toBeNull();
+  });
+
   test("unknown product -> 400 PRODUCT_UNAVAILABLE", async () => {
     const app = buildApp({ pool, env });
     const res = await app.request("/api/orders", {

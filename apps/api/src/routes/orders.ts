@@ -4,14 +4,39 @@ import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import * as schema from "../db/schema";
 import type { AppDeps } from "./products";
-import { generateOrderCode } from "../lib/order-code";
+import { generateOrderCode as defaultGenerateOrderCode } from "../lib/order-code";
 import { memberIdFromCookie } from "../lib/member-session";
 import { createOrderSchema } from "shared";
 
 type OrderItem = { productName: string; unitPrice: number; qty: number; lineTotal: number };
 
+function isDuplicateOrderCodeError(error: unknown): boolean {
+  let currentError: unknown = error;
+
+  for (let depth = 0; depth < 4; depth += 1) {
+    if (currentError === null || typeof currentError !== "object") {
+      return false;
+    }
+
+    const candidate = currentError as {
+      code?: unknown;
+      message?: unknown;
+      cause?: unknown;
+    };
+    if (candidate.code === "ER_DUP_ENTRY") return true;
+    if (typeof candidate.message === "string" && candidate.message.includes("ER_DUP_ENTRY")) {
+      return true;
+    }
+
+    currentError = candidate.cause;
+  }
+
+  return false;
+}
+
 export function orderRoutes(deps: AppDeps): Hono {
   const db = drizzle(deps.pool, { schema, mode: "default" });
+  const generateOrderCode = deps.generateOrderCode ?? defaultGenerateOrderCode;
 
   const routes = new Hono();
 
@@ -92,8 +117,7 @@ export function orderRoutes(deps: AppDeps): Hono {
           .limit(1);
         return c.json({ code: row?.code }, 201);
       } catch (e) {
-        const msg = String(e);
-        if (msg.includes("ER_DUP_ENTRY") && attempt < 2) continue; // kode tabrakan, coba lagi
+        if (isDuplicateOrderCodeError(e) && attempt < 2) continue; // kode tabrakan, coba lagi
         throw e;
       }
     }

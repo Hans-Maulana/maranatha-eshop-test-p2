@@ -100,7 +100,7 @@ describe("admin products CRUD", () => {
     expect(res.status).toBe(400);
   });
 
-  test("patch price/stock/isActive; unknown id -> 404", async () => {
+  test("update is visible publicly, archive hides product, unknown id -> 404", async () => {
     const app = buildApp({ pool, env, uploads: createS3Presigner(env) });
     const created = (await (
       await app.request("/api/admin/products", {
@@ -120,7 +120,7 @@ describe("admin products CRUD", () => {
     const res = await app.request(`/api/admin/products/${id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json", cookie },
-      body: JSON.stringify({ price: 88000, stock: 3, isActive: false }),
+      body: JSON.stringify({ price: 88000, stock: 3 }),
     });
     expect(res.status).toBe(200);
     const [[row]] = await pool.query<[{ price: number; stock: number; is_active: number }[]]>(
@@ -129,7 +129,20 @@ describe("admin products CRUD", () => {
     );
     expect(row!.price).toBe(88000);
     expect(row!.stock).toBe(3);
-    expect(row!.is_active).toBe(0);
+    expect(row!.is_active).toBe(1);
+
+    const publicDetailRes = await app.request(`/api/products/${id}`);
+    expect(publicDetailRes.status).toBe(200);
+    const publicDetail = (await publicDetailRes.json()) as { price: number; stock: number };
+    expect(publicDetail.price).toBe(88000);
+    expect(publicDetail.stock).toBe(3);
+
+    const archiveRes = await app.request(`/api/admin/products/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ isActive: false }),
+    });
+    expect(archiveRes.status).toBe(200);
 
     // inaktif hilang dari publik tapi masih di admin
     const publicList = (await (await app.request("/api/products")).json()) as {

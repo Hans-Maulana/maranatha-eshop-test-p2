@@ -79,6 +79,17 @@ describe("POST /api/admin/orders/:id/approve", () => {
     const body = (await res.json()) as { status: string };
     expect(body.status).toBe("paid");
 
+    const detailRes = await app.request(`/api/admin/orders/${orderId}`, {
+      headers: { cookie },
+    });
+    expect(detailRes.status).toBe(200);
+    const detail = (await detailRes.json()) as {
+      createdAt: string;
+      paidAt: string | null;
+    };
+    expect(detail.createdAt).toBe(new Date(detail.createdAt).toISOString());
+    expect(detail.paidAt).toBe(new Date(detail.paidAt!).toISOString());
+
     const [[order]] = await pool.query<[{ status: string; paid_at: Date | null }[]]>(
       "SELECT status, paid_at FROM orders WHERE id = ?",
       [orderId]

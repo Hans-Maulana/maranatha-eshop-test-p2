@@ -7,8 +7,17 @@ import { orderRoutes } from "./routes/orders";
 import { adminOrderRoutes } from "./routes/admin-orders";
 import { adminProductRoutes, type AdminProductDeps } from "./routes/admin-products";
 import { requireAdmin } from "./lib/auth";
+import { createS3Presigner, type UploadPresigner } from "./lib/s3";
 
-export function buildApp(deps: AdminProductDeps): Hono {
+type BuildAppDeps = AppDeps & {
+  uploads?: UploadPresigner;
+};
+
+export function buildApp(options: BuildAppDeps): Hono {
+  const deps: AdminProductDeps = {
+    ...options,
+    uploads: options.uploads ?? createS3Presigner(options.env),
+  };
   const app = new Hono();
 
   app.get("/health", (c) => c.json({ ok: true }));

@@ -1,7 +1,5 @@
 import { describe, test, expect, beforeAll } from "bun:test";
-import type { Pool } from "mysql2/promise";
-import { createPool } from "mysql2/promise";
-import { setupTestDb, getTestPool, resetToSeed } from "./setup";
+import { setupTestDb, getTestPool, resetToSeed, queryRows } from "./setup";
 
 let pool: ReturnType<typeof getTestPool>;
 
@@ -14,14 +12,13 @@ type CountRow = { c: number };
 
 describe("db schema + seed", () => {
   test("products seeded with 8 active rows, unsplash images, positive price", async () => {
-    const [rows] = await pool.query<{
+    const products = await queryRows<{
       name: string;
       price: number;
       stock: number;
       image_url: string;
       is_active: number;
-    }[]>("SELECT name, price, stock, image_url, is_active FROM products ORDER BY id");
-    const products = rows;
+    }>("SELECT name, price, stock, image_url, is_active FROM products ORDER BY id");
     expect(products.length).toBe(8);
     for (const p of products) {
       expect(p.is_active).toBe(1);
@@ -44,8 +41,8 @@ describe("db schema + seed", () => {
 
   test("seed is idempotent", async () => {
     await resetToSeed();
-    const [rows] = await pool.query<CountRow[]>("SELECT COUNT(*) AS c FROM products");
-    expect(rows[0]!.c).toBe(8);
+    const [row] = await queryRows<CountRow>("SELECT COUNT(*) AS c FROM products");
+    expect(row!.c).toBe(8);
   });
 
   test("orders.code is unique", async () => {
@@ -77,7 +74,7 @@ describe("db schema + seed", () => {
   });
 
   test("demo member exists and password verifies", async () => {
-    const [rows] = await pool.query<{ password_hash: string }[]>(
+    const rows = await queryRows<{ password_hash: string }>(
       "SELECT password_hash FROM members WHERE email = 'demo@maranatha.dev'"
     );
     expect(rows.length).toBe(1);

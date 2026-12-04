@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { setupTestDb, getTestPool, teardownTestDb } from "./setup";
+import { setupTestDb, getTestPool, teardownTestDb, queryRows } from "./setup";
 import { buildApp } from "../src/app";
 import { adminToken, ADMIN_COOKIE } from "../src/lib/auth";
 import { createS3Presigner, type UploadPresigner } from "../src/lib/s3";
@@ -123,7 +123,7 @@ describe("admin products CRUD", () => {
       body: JSON.stringify({ price: 88000, stock: 3 }),
     });
     expect(res.status).toBe(200);
-    const [[row]] = await pool.query<[{ price: number; stock: number; is_active: number }[]]>(
+    const [row] = await queryRows<{ price: number; stock: number; is_active: number }>(
       "SELECT price, stock, is_active FROM products WHERE id = ?",
       [id]
     );

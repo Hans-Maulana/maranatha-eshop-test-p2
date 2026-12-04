@@ -15,3 +15,10 @@ export async function runMigrations() {
     await pool.end();
   }
 }
+
+if (import.meta.main) {
+  runMigrations().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
